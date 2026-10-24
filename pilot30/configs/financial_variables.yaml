@@ -1,0 +1,13 @@
+# Exact row labels, NOT finance expense -> interest expense substitution.
+number_locale: vi
+variables:
+  total_assets: ["Tổng cộng tài sản", "Tổng tài sản", "Total assets"]
+  total_liabilities: ["Nợ phải trả", "Tổng nợ phải trả", "Total liabilities"]
+  equity: ["Vốn chủ sở hữu", "Owners' equity", "Total equity"]
+  current_assets: ["Tài sản ngắn hạn", "Current assets"]
+  current_liabilities: ["Nợ ngắn hạn", "Current liabilities"]
+  net_revenue: ["Doanh thu thuần", "Net revenue", "Net sales"]
+  pbt: ["Tổng lợi nhuận kế toán trước thuế", "Lợi nhuận trước thuế", "Profit before tax"]
+  profit_after_tax: ["Lợi nhuận sau thuế thu nhập doanh nghiệp", "Lợi nhuận sau thuế", "Profit after tax"]
+  ebit: ["EBIT", "Earnings before interest and taxes"]
+  interest_expense: ["Chi phí lãi vay", "Trong đó: Chi phí lãi vay", "Interest expense"]

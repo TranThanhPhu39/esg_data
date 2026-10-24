@@ -1,0 +1,47 @@
+cache_ttl_hours: 24
+max_html_bytes: 5242880
+max_requests: 250
+max_pages_per_source: 30
+max_pages_per_company: 18
+max_depth: 3
+max_companies: 30
+max_redirects: 3
+max_sitemaps_per_company: 3
+probe_pdf_headers: false
+# Discovery reads only public resources, verifies TLS and checks robots for each origin.
+# No inferred API endpoint, browser challenge workaround or broad internet crawl.
+company_sources:
+  - id: hnx_listed
+    adapter: html_table
+    url: https://www.hnx.vn/vi-vn/cophieu-etfs/chung-khoan-ny.html
+    exchange: HNX
+    listing_status: listed_current
+    allowed_hosts: [www.hnx.vn, hnx.vn]
+    enabled: true
+  - id: hnx_delisted
+    adapter: html_table
+    url: https://www.hnx.vn/vi-vn/co-phieu-etfs/chung-khoan-ny-huy.html
+    exchange: HNX
+    listing_status: delisted
+    allowed_hosts: [www.hnx.vn, hnx.vn]
+    enabled: true
+  - id: hose_directory
+    adapter: json_records
+    url: https://api.hsx.vn/l/api/v1/1/securities/stock?pageIndex=1&pageSize=30
+    exchange: HOSE
+    listing_status: directory_snapshot_status_unverified
+    allowed_hosts: [api.hsx.vn, www.hsx.vn, hsx.vn]
+    enabled: true
+    records_path: data.list
+    total_path: data.paging.totalCount
+    columns:
+      ticker: code
+      company_name: name
+      website_url: webUrl
+      listing_date: listDate
+      first_trading_date: ftdate
+    date_formats: {listing_date: unix_seconds, first_trading_date: unix_seconds}
+    pagination: {page_param: pageIndex, size_param: pageSize}
+    # Observed in public JS main.d430e296.js on 2026-10-21; no auth headers used.
+    endpoint_evidence_url: https://www.hsx.vn/static/js/main.d430e296.js
+report_keywords: [bao-cao, bao_cao, baocao, bctn, bctc, annual, financial, sustainability, esg, quan-he-co-dong, quan_he_co_dong, investor, cong-bo-thong-tin, tai-lieu, download, report, quan-tri]

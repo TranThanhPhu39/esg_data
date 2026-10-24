@@ -1,0 +1,11 @@
+n: 30
+seed: 42
+base_year: 2023
+selection_date: null # Must be explicitly supplied before selecting real firms.
+size_quantiles: [0.3333333333333333, 0.6666666666666666]
+fixed_size_thresholds: null
+risk_threshold: 1.0 # Historical ICR only; risk/healthy cutoff is provisional.
+minimum_per_stratum: 1
+historical_frame_complete: false
+require_verified_fields: true
+industry_system: researcher_mapping_v1

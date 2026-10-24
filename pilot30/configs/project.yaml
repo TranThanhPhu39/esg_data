@@ -1,0 +1,15 @@
+feature_years: [2023, 2024]
+target_years: [2024, 2025]
+prediction_dates: {} # Explicit ticker/year dates supplied via predictions.csv; no invented dates.
+required_report_types: [audited_financial, annual]
+optional_report_types: [sustainability, governance]
+financial_scope_preference: consolidated
+standalone_fallback: explicit_only
+ebit_formula: pbt_plus_interest
+zero_interest_policy: missing # Supported: missing, review. Neither assigns a label.
+icr_threshold: 1.0
+ocr_enabled: false
+ocr_languages: vie+eng
+minimum_page_chars: 40
+extract_tables: true
+data_mode: real

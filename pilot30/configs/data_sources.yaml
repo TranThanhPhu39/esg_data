@@ -1,0 +1,21 @@
+timeout_seconds: 30
+retries: 3
+backoff_seconds: 1
+min_interval_seconds: 1
+max_file_bytes: 104857600
+user_agent: ESGDQ-Pilot30/0.1
+respect_robots: true
+allow_redirects: false
+tls_backend: auto # Native system validation on Windows/macOS; certifi on Linux.
+ca_bundle: null # Optional project-relative PEM. Never set verification to false.
+# These are discovery starting points, NOT verified historical firm-level inputs.
+discovery_sources:
+  - url: https://www.hnx.vn/vi-vn/co-phieu-etfs/chung-khoan-ny-huy.html
+    purpose: Historical delisting discovery
+    status: discovery_only
+  - url: https://cbinfo.hnx.vn/vi-vn/cophieu-etfs/chung-khoan-ny.html
+    purpose: Listed-company discovery; current list alone is insufficient
+    status: discovery_only
+  - url: https://www.hsx.vn/
+    purpose: HOSE disclosures and historical listing evidence
+    status: discovery_only

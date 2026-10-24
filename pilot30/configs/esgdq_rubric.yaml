@@ -1,0 +1,22 @@
+version: provisional-illustration-v1
+status: provisional
+aggregation: complete_only
+criteria:
+  - id: E1
+    pillar: E
+    description: Disclosure of environmental metrics and scope (illustration)
+    max_score: 2
+    weight: 1
+    keywords: ["môi trường", "phát thải", "năng lượng", "environment", "emissions", "energy"]
+  - id: S1
+    pillar: S
+    description: Disclosure of workforce metrics and scope (illustration)
+    max_score: 2
+    weight: 1
+    keywords: ["người lao động", "an toàn lao động", "đào tạo", "employees", "training", "safety"]
+  - id: G1
+    pillar: G
+    description: Disclosure of governance practices and oversight (illustration)
+    max_score: 2
+    weight: 1
+    keywords: ["hội đồng quản trị", "quản trị công ty", "kiểm toán", "governance", "board", "audit"]

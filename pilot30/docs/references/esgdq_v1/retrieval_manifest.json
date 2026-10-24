@@ -1,0 +1,17 @@
+[
+  {
+    "filename": "michelon_2015_accepted.pdf",
+    "url": "https://www.research.unipd.it/bitstream/11577/3157757/2/CSR%20REPORTING.pdf",
+    "retrieved_at": "2026-10-22T14:46:01.370736+00:00",
+    "status": "unavailable",
+    "reason": "robots_unavailable_http_403"
+  },
+  {
+    "filename": "baier_2020_published.pdf",
+    "url": "https://www.econstor.eu/bitstream/10419/230148/1/FMII_FMII12132.pdf",
+    "retrieved_at": "2026-10-22T14:46:02.256256+00:00",
+    "http_status": 200,
+    "status": "unavailable",
+    "reason": "HTTPSConnectionPool(host='www.econstor.eu', port=443): Read timed out."
+  }
+]

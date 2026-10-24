@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pilot30"
+version = "0.1.0"
+description = "Traceable Vietnamese ESG disclosure / financial distress pilot pipeline"
+requires-python = ">=3.11"
+dependencies = ["pandas>=2.2,<4", "numpy>=1.26,<3", "PyYAML>=6,<7", "requests>=2.32.2,<3", "PyMuPDF>=1.24,<2", "pdfplumber>=0.11,<1", "openpyxl>=3.1,<4", "beautifulsoup4>=4.12,<5", "truststore>=0.10,<1", "pyarrow>=23,<24"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+ocr = ["pytesseract>=0.3.13", "Pillow>=10"]
+
+[project.scripts]
+pilot30 = "pilot30.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
