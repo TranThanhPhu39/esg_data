@@ -80,3 +80,18 @@ Lượt đối chiếu checkpoint đã khôi phục các dòng inventory từng 
 - [vn-annual-report-miner](https://github.com/Tumiqa/vn-annual-report-miner): nguồn phát hiện kho BCTN và thư viện tài chính bổ sung, không chạy mã repository.
 - [vn-bank-bctc-downloader](https://github.com/LamNg99/vn-bank-bctc-downloader): tham khảo endpoint danh mục CafeF và `Quarter=5`. Chỉ dùng cách đọc danh mục cho doanh nghiệp trong lô, không dùng danh sách ngân hàng hay cơ chế thử đổi hostname CDN.
 - Tran et al. (2023), [Examining financial distress of the Vietnamese listed firms using accounting-based models](https://doi.org/10.1371/journal.pone.0284451): tham khảo phương pháp ICR. Bài báo dùng dữ liệu Eikon giai đoạn 2012–2021, không cung cấp dữ liệu mở thay cho 2023–2025; không nhập số liệu từ kết quả bài báo vào pilot.
+
+### Trích xuất staging theo mã và tái sử dụng OCR
+
+`collect-materials --extract --tickers AAM` ghi kết quả riêng vào
+`outputs/collection/by_tickers/AAM/`. Bỏ `--tickers` để xuất tổng hợp.
+
+Thêm `--use-ocr` để dùng corpus batch đã tổng hợp cho các trang thiếu lớp chữ
+gốc. Các trang lỗi hoặc có độ tin cậy thấp vẫn cần đối chiếu và được giữ trong
+báo cáo OCR. Ứng viên dùng batch OCR có `extraction_method=tesseract_batch`
+và vẫn cần kiểm tra trên PDF gốc.
+
+Nếu thiếu bảng quan sát tài chính thứ cấp, xem `secondary_financial_status`
+trong `extraction_status.json`. Panel có tiêu đề cột và không có dòng dữ liệu
+khi nguồn chưa có. `collect-materials --prepare` chuẩn bị bảng quan sát từ
+Parquet đã đối chiếu checksum, kể cả khi cohort đã tồn tại.

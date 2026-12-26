@@ -133,3 +133,116 @@ def test_transient_windows_reader_lock_does_not_lose_checkpoint(tmp_path,monkeyp
     common.atomic_csv(pd.DataFrame([{'ticker':'AAA'}]),destination)
     assert pd.read_csv(destination).ticker.tolist()==['AAA']
     assert len(calls)==2
+
+@pytest.mark.parametrize(("contents", "status"), [
+    (None, "missing_source"),
+    ("", "empty_source"),
+    ("ticker,year,exchange,item_code,value\n", "empty_source"),
+    ("ticker,year\nAAM,2024\n", "invalid_source_missing_columns:exchange,item_code,value"),
+])
+def test_secondary_panel_reports_unavailable_inputs(tmp_path, contents, status):
+    if contents is not None:
+        (tmp_path / "secondary_financial_observations.csv").write_text(contents)
+    state, panel = MaterialCollection.secondary_panel(SimpleNamespace(out=tmp_path), ["AAM"])
+    assert state == status
+    assert panel.empty
+    assert {"ticker", "icr_candidate", "fd_candidate"} <= set(panel.columns)
+
+
+def test_secondary_panel_leaves_missing_values_undefined(tmp_path):
+    pd.DataFrame([
+        dict(ticker="AAM", year=2024, exchange="HOSE", item_code="is_lai_lo_rong_truoc_thue", value=25),
+        dict(ticker="OTHER", year=2024, exchange="HNX", item_code="bs_tong_tai_san", value=100),
+    ]).to_csv(tmp_path / "secondary_financial_observations.csv", index=False)
+    status, panel = MaterialCollection.secondary_panel(SimpleNamespace(out=tmp_path), ["AAM"])
+    assert status == "partial_source"
+    assert panel["ticker"].tolist() == ["AAM"]
+    assert panel["pbt_source_value"].tolist() == [25]
+    assert panel[["icr_candidate", "fd_candidate"]].isna().all().all()
+
+
+def test_extract_scanned_pdf_reuses_only_intact_ocr_candidates(tmp_path, monkeypatch):
+    import json
+
+    import pymupdf
+
+    from pilot30.ocr_batch import settings_id
+
+    pdf_path = tmp_path / "scan.pdf"
+    with pymupdf.open() as pdf:
+        pdf.new_page().draw_rect(pymupdf.Rect(20, 20, 100, 100))
+        pdf.new_page().draw_rect(pymupdf.Rect(20, 20, 100, 100))
+        pdf.save(pdf_path)
+    digest = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+    cfg = {
+        "financial_variables": {"variables": {"assets": ["Total assets"]}},
+        "esgdq_rubric": {},
+        "project": {"minimum_page_chars": 10, "ocr_languages": "eng"},
+    }
+    monkeypatch.setattr("pilot30.collection_batch.load_config", lambda root, name: cfg[name])
+    collection = MaterialCollection.__new__(MaterialCollection)
+    collection.root, collection.out = tmp_path, tmp_path / "outputs/collection"
+    collection.metadata = [
+        dict(document_id=ticker, ticker=ticker, document_type="audited_financial",
+             fiscal_year=2024, local_path=pdf_path.name, file_hash=digest, download_status="downloaded")
+        for ticker in ["AAM", "OTHER"]
+    ]
+
+    ocr = tmp_path / "outputs/ocr"
+    ocr.mkdir(parents=True)
+    settings = {"minimum_page_chars": 10}
+    signature = settings_id(settings)
+    text = "Total assets 12345"
+    rows = [
+        dict(file_hash=digest, page=page, text=text, ocr_text=text, selected_text_source="ocr",
+             method="tesseract", status=status, settings_id=signature,
+             text_sha256=hashlib.sha256(text.encode()).hexdigest())
+        for page, status in [(1, "ocr_text_candidate"), (2, "ocr_low_confidence_review")]
+    ]
+
+    def publish():
+        body = "".join(json.dumps(row) + "\n" for row in rows).encode()
+        (ocr / "corpus.jsonl").write_bytes(body)
+        (ocr / "ocr_status.json").write_text(json.dumps(dict(
+            status="completed", settings_id=signature, source_pdf_hashes_unchanged=True,
+            corpus_sha256=hashlib.sha256(body).hexdigest(), corpus_pages=len(rows))))
+        (ocr / "run_manifest.json").write_text(json.dumps(dict(settings=settings, settings_id=signature)))
+
+    publish()
+    summary = collection.extract(["AAM"], use_ocr=True)
+    assert summary["secondary_financial_status"] == "missing_source"
+    assert summary["ocr_used_pages"] == 1
+    assert summary["ocr_required_pages"] == summary["ocr_flagged_pages"] == 1
+    assert summary["approved_financial_values"] == 0
+    assert summary["approved_esgdq_scores"] == 0
+    status_path = collection.out / "by_tickers/AAM/pdf_extraction_status.csv"
+    assert not pd.read_csv(status_path).loc[0, "fully_readable"]
+    candidates = pd.read_csv(collection.out / "by_tickers/AAM/financial_candidates.csv")
+    assert candidates["ticker"].tolist() == ["AAM"]
+    assert candidates["source_page"].tolist() == [1]
+    assert candidates["document_hash"].tolist() == [digest]
+    assert candidates["extraction_method"].tolist() == ["tesseract_batch"]
+    assert candidates["review_required"].all()
+
+    rows[0]["selected_text_source"] = "ocr_orientation_retry"
+    publish()
+    rotated = collection.extract(["AAM"], use_ocr=True)
+    assert rotated["ocr_corpus_status"] == "completed"
+    assert rotated["ocr_used_pages"] == 1
+    assert not pd.read_csv(status_path).loc[0, "fully_readable"]
+
+    rows[1]["status"] = "ocr_text_candidate"
+    publish()
+    fully_covered = collection.extract(["AAM"], use_ocr=True)
+    assert fully_covered["ocr_required_pages"] == 0
+    assert pd.read_csv(status_path).loc[0, "fully_readable"]
+
+    rows[0]["settings_id"] = "stale"
+    publish()
+    assert collection.extract(["AAM"], use_ocr=True)["ocr_corpus_status"] == "invalid_corpus_page"
+    rows[0]["settings_id"] = signature
+    rows[0]["text_sha256"] = "corrupt"
+    publish()
+    result = collection.extract(["AAM"], use_ocr=True)
+    assert result["ocr_corpus_status"] == "invalid_corpus_page"
+    assert result["ocr_used_pages"] == result["financial_candidates"] == 0

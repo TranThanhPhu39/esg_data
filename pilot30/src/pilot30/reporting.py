@@ -10,7 +10,7 @@ def markdown_table(frame):
         return str(v).replace("|", "\\|").replace("\n", " ")
     columns = frame.columns.tolist()
     return "\n".join(["| " + " | ".join(columns) + " |", "| " + " | ".join(["---"]*len(columns)) + " |"] +
-                     ["| " + " | ".join(escape(v) for v in row) + " |" for row in frame.fillna("unknown").itertuples(index=False, name=None)])
+                     ["| " + " | ".join(escape(v) for v in row) + " |" for row in frame.astype(object).where(frame.notna(), "unknown").itertuples(index=False, name=None)])
 
 
 def make_report(root, metrics, tables, metadata, temporal, missing_reports, queue):
