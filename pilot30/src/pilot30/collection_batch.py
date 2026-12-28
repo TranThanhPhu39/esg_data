@@ -182,17 +182,25 @@ class MaterialCollection:
                 print('source',name,len(p.body),flush=True)
             except Exception as exc:self.event('',f'bootstrap:{name}','failed',str(exc))
         self.save()
+        self.prepare_secondary_observations()
+
+    def prepare_secondary_observations(self):
         self.verify_secondary_checksums()
+        values = pd.concat([
+            pd.read_parquet(self.supp / f'{exchange}_{statement}_v1.0.0.parquet')
+            for exchange in ['HSX', 'HNX']
+            for statement in ['balance_sheet', 'income_statement']
+        ], ignore_index=True)
+        atomic_csv(values[values.year.isin([2023, 2024, 2025])],
+                   self.out / 'secondary_financial_observations.csv')
+        atomic_csv(values[['statement', 'item_code', 'item_name']].drop_duplicates(),
+                   self.out / 'secondary_item_dictionary.csv')
+        return values
 
     def cohort(self,n=30,seed=42):
         path=self.out/'collection_cohort.csv'
         if path.exists():return read_table(path)
-        self.verify_secondary_checksums()
-        # Baseline financial values remain secondary candidates, never verified PDF reviews.
-        values=pd.concat([pd.read_parquet(self.supp/f'{ex}_{st}_v1.0.0.parquet')
-            for ex in ['HSX','HNX'] for st in ['balance_sheet','income_statement']],ignore_index=True)
-        atomic_csv(values[values.year.isin([2023,2024,2025])],self.out/'secondary_financial_observations.csv')
-        atomic_csv(values[['statement','item_code','item_name']].drop_duplicates(),self.out/'secondary_item_dictionary.csv')
+        values = self.prepare_secondary_observations()
         base=values[values.year.eq(2023)].copy()
         # Match exact item codes; ambiguous or absent values stay unknown.
         items={'assets':'bs_tong_tai_san','pbt':'is_lai_lo_rong_truoc_thue',
@@ -567,7 +575,7 @@ class MaterialCollection:
         (self.out/'collection_report.md').write_text('\n\n'.join(lines[:5])+'\n\n'+'\n'.join(lines[5:37])+'\n\n'+'\n\n'.join(lines[37:])+'\n',encoding='utf-8')
         return status
 
-    def extract(self):
+    def extract(self, tickers=None, use_ocr=False):
         """Run real PDF extraction into staging; no values/scores are auto-approved."""
         from .pdf_processor import process_pdf
         from .financial_extractor import extract_candidates,CANDIDATE_FIELDS
@@ -575,19 +583,46 @@ class MaterialCollection:
         variables=load_config(self.root,'financial_variables')['variables']
         rubric=load_config(self.root,'esgdq_rubric')
         cfg=load_config(self.root,'project').copy();cfg.update(extract_tables=False,ocr_enabled=False)
-        md=read_table(self.out/'document_metadata.csv')
-        ok=md[md.download_status.isin(['downloaded','cached'])]
+        md = pd.DataFrame(self.metadata, columns=METADATA_FIELDS + EXTRA_FIELDS, dtype=object).fillna('')
+        ok = md[md.download_status.isin(['downloaded', 'cached'])]
+        selected = sorted(set(tickers or []))
+        if any(not re.fullmatch(r'[A-Z0-9]+', ticker) for ticker in selected):
+            raise ValueError('invalid_collection_ticker')
+        if selected:
+            ok = ok[ok.ticker.isin(selected)]
+        output = self.out / 'by_tickers' / '-'.join(selected) if selected else self.out
+
+        corpus_status, corpus = 'disabled', {}
+        if use_ocr:
+            from .ocr_batch import load_candidate_corpus
+            corpus_status, corpus = load_candidate_corpus(self.root, set(ok.file_hash))
         facts=[];financial=[];esg=[]
         cache=self.root/'data/interim/collection_pdf_text'
         for doc in ok.to_dict('records'):
             path=self.root/doc['local_path']
             if file_hash(path)!=doc['file_hash']:raise ValueError('collection_pdf_integrity_error')
             data=process_pdf(path,cache,cfg)
-            pages=data['pages'];head='\n'.join(p['text'] for p in pages[:15]);normal=fold(head)
-            text_pages=sum(p['status']=='text' for p in pages)
+            pages = data['pages']
+            text_pages = sum(page['status'] == 'text' for page in pages)
+            ocr_pages = corpus.get(doc['file_hash'], {})
+            flagged_pages = sum(page['status'] not in {'native_text_unreviewed', 'ocr_text_candidate'}
+                                for number, page in ocr_pages.items() if 1 <= number <= len(pages))
+            pages = [
+                dict(page, text=ocr_pages[page['page']]['text'], method='tesseract_batch',
+                     status='ocr_success', tables=[])
+                if page['status'] != 'text'
+                and ocr_pages.get(page['page'], {}).get('status') == 'ocr_text_candidate'
+                else page
+                for page in pages
+            ]
+            ocr_used = sum(page['method'] == 'tesseract_batch' for page in pages)
+            head = '\n'.join(page['text'] for page in pages[:15])
+            normal = fold(head)
             facts.append(dict(document_id=doc['document_id'],ticker=doc['ticker'],fiscal_year=doc['fiscal_year'],
                 document_type=doc['document_type'],file_hash=doc['file_hash'],page_count=len(pages),text_pages=text_pages,
-                ocr_required_pages=len(pages)-text_pages,fully_readable=data['fully_readable'],
+                ocr_used_pages=ocr_used, ocr_flagged_pages=flagged_pages,
+                ocr_required_pages=len(pages)-text_pages-ocr_used,
+                fully_readable=all(page['status'] in {'text', 'ocr_success'} for page in pages),
                 audit_text_found=any(t in normal for t in ['bao cao kiem toan doc lap','independent auditor']),
                 consolidated_text_found=any(t in normal for t in ['bao cao tai chinh hop nhat','consolidated financial']),
                 year_text_found=str(doc['fiscal_year']) in head,
@@ -598,19 +633,67 @@ class MaterialCollection:
                 financial.append(extract_candidates(doc,pages,variables))
             if not year_unresolved and doc['document_type'] in ['annual','sustainability']:
                 esg.append(extract_evidence(doc,pages,rubric))
-            print('extract',doc['ticker'],doc['fiscal_year'],doc['document_type'],f'{text_pages}/{len(pages)} text pages',flush=True)
-        atomic_csv(pd.DataFrame(facts),self.out/'pdf_extraction_status.csv')
-        atomic_csv(pd.concat(financial,ignore_index=True).drop_duplicates('candidate_id') if financial else pd.DataFrame(columns=CANDIDATE_FIELDS),self.out/'financial_candidates.csv')
-        atomic_csv(pd.concat(esg,ignore_index=True).drop_duplicates('evidence_id') if esg else pd.DataFrame(columns=EVIDENCE_FIELDS),self.out/'esg_evidence.csv')
-        # Explicit secondary-data preview: preserve signed source expenses, versions,
-        # scope/unit uncertainty, and undefined zero-interest ratios.
-        source=read_table(self.out/'secondary_financial_observations.csv')
-        cohort=read_table(self.out/'collection_cohort.csv')
-        codes=['bs_tong_tai_san','is_lai_lo_rong_truoc_thue','is_trong_do_chi_phi_lai_vay']
-        data=source[source.ticker.isin(cohort.ticker)&source.item_code.isin(codes)].copy()
-        data['value']=pd.to_numeric(data.value)
+            print('extract',doc['ticker'],doc['fiscal_year'],doc['document_type'],f'{text_pages} native + {ocr_used} OCR / {len(pages)} pages',flush=True)
+        fact_fields = ['document_id', 'ticker', 'fiscal_year', 'document_type', 'file_hash',
+                       'page_count', 'text_pages', 'ocr_used_pages', 'ocr_flagged_pages',
+                       'ocr_required_pages', 'fully_readable', 'audit_text_found',
+                       'consolidated_text_found', 'year_text_found', 'cache_hit',
+                       'processing_seconds', 'status', 'local_path']
+        atomic_csv(pd.DataFrame(facts, columns=fact_fields), output / 'pdf_extraction_status.csv')
+        atomic_csv(pd.concat(financial,ignore_index=True).drop_duplicates('candidate_id') if financial else pd.DataFrame(columns=CANDIDATE_FIELDS),output/'financial_candidates.csv')
+        atomic_csv(pd.concat(esg,ignore_index=True).drop_duplicates('evidence_id') if esg else pd.DataFrame(columns=EVIDENCE_FIELDS),output/'esg_evidence.csv')
+        secondary_status, panel = self.secondary_panel(selected)
+        atomic_csv(panel, output / 'secondary_financial_panel.csv')
+        summary=dict(generated_at=utc_now(), tickers=selected, output_dir=str(output),
+            pdf_versions_processed=len(facts), ocr_corpus_status=corpus_status,
+            ocr_used_pages=sum(r['ocr_used_pages'] for r in facts),
+            ocr_flagged_pages=sum(r['ocr_flagged_pages'] for r in facts),
+            secondary_financial_status=secondary_status,
+            unique_pdf_files=ok.file_hash.nunique(),pages=sum(r['page_count'] for r in facts),
+            text_pages=sum(r['text_pages'] for r in facts),ocr_required_pages=sum(r['ocr_required_pages'] for r in facts),
+            financial_candidates=sum(len(f) for f in financial),esg_evidence_candidates=sum(len(f) for f in esg),
+            secondary_firm_years=len(panel),approved_financial_values=0,approved_esgdq_scores=0)
+        atomic_json(summary,output/'extraction_status.json')
+        return summary
+
+    def secondary_panel(self, tickers):
+        # Keep source signs and leave missing inputs undefined.
+        fields = ['ticker', 'year', 'exchange', 'assets_source_value', 'pbt_source_value',
+                  'interest_signed_source_value', 'interest_magnitude_candidate',
+                  'ebit_candidate', 'icr_candidate', 'fd_candidate', 'status', 'dataset_revision']
+        empty = pd.DataFrame(columns=fields)
+        path = self.out / 'secondary_financial_observations.csv'
+        if not path.is_file():
+            return 'missing_source', empty
+        try:
+            source = read_table(path)
+        except pd.errors.EmptyDataError:
+            return 'empty_source', empty
+        required = ['ticker', 'year', 'exchange', 'item_code', 'value']
+        missing = sorted(set(required) - set(source.columns))
+        if missing:
+            return 'invalid_source_missing_columns:' + ','.join(missing), empty
+        if source.empty:
+            return 'empty_source', empty
+        if not tickers:
+            cohort = read_table(self.out / 'collection_cohort.csv', ['ticker'])
+            if 'ticker' not in cohort or cohort.empty:
+                return 'missing_or_invalid_cohort', empty
+            tickers = cohort['ticker']
+        codes = ['bs_tong_tai_san', 'is_lai_lo_rong_truoc_thue', 'is_trong_do_chi_phi_lai_vay']
+        data = source[source['ticker'].isin(tickers) & source['item_code'].isin(codes)].copy()
+        if data.empty:
+            return 'no_matching_observations', empty
+        keys = ['ticker', 'year', 'exchange', 'item_code']
+        if data.duplicated(keys).any():
+            return 'ambiguous_source_duplicate_keys', empty
+        try:
+            data['value'] = pd.to_numeric(data['value'], errors='raise')
+        except ValueError:
+            return 'invalid_source_value', empty
         panel=data.pivot(index=['ticker','year','exchange'],columns='item_code',values='value').reset_index()
         panel=panel.rename(columns={codes[0]:'assets_source_value',codes[1]:'pbt_source_value',codes[2]:'interest_signed_source_value'})
+        panel = panel.reindex(columns=fields[:6])
         interest=-panel.interest_signed_source_value.where(panel.interest_signed_source_value<0)
         panel['interest_magnitude_candidate']=interest
         panel['ebit_candidate']=panel.pbt_source_value+interest
@@ -618,11 +701,7 @@ class MaterialCollection:
         panel['fd_candidate']=panel.icr_candidate.map(lambda x:pd.NA if pd.isna(x) else int(x<1))
         panel['status']='secondary_only_unit_scope_dates_and_PDF_reconciliation_pending'
         panel['dataset_revision']='v1.0.0'
-        atomic_csv(panel,self.out/'secondary_financial_panel.csv')
-        summary=dict(generated_at=utc_now(),pdf_versions_processed=len(facts),
-            unique_pdf_files=ok.file_hash.nunique(),pages=sum(r['page_count'] for r in facts),
-            text_pages=sum(r['text_pages'] for r in facts),ocr_required_pages=sum(r['ocr_required_pages'] for r in facts),
-            financial_candidates=sum(len(f) for f in financial),esg_evidence_candidates=sum(len(f) for f in esg),
-            secondary_firm_years=len(panel),approved_financial_values=0,approved_esgdq_scores=0)
-        atomic_json(summary,self.out/'extraction_status.json')
-        return summary
+        status = 'partial_source' if panel[fields[3:6]].isna().any().any() else 'candidate_only'
+        panel['status'] = panel['status'].where(panel[fields[3:6]].notna().all(axis=1),
+                                                'missing_secondary_inputs')
+        return status, panel

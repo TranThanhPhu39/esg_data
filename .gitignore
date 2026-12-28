@@ -17,3 +17,35 @@ pilot30/data/interim/*
 !pilot30/data/interim/.gitkeep
 pilot30/data/processed/*
 !pilot30/data/processed/.gitkeep
+
+# Local handoff artifacts and research exports
+backups/
+cache/
+.huong_ocr_tmp/
+.pytest-*/
+*.log
+*.tmp
+*.bak
+~$*
+*.pdf
+*.xlsx
+*.xlsm
+*.xls
+*.parquet
+pilot30/data/external/*
+!pilot30/data/external/discovery_reviews.csv
+!pilot30/data/external/discovery_seeds.csv
+!pilot30/data/external/esg_reviews.csv
+!pilot30/data/external/financial_reviews.csv
+!pilot30/data/external/frame_provenance.csv
+!pilot30/data/external/industry_mapping.csv
+!pilot30/data/external/predictions.csv
+!pilot30/data/external/report_manifest.csv
+!pilot30/data/external/sample_frame.csv
+
+# Local utilities tied to one research workspace
+/.huong_ocr_export.py
+/.huong_ocr_recover.py
+/.huong_ocr_run.py
+/organize_reports.py
+/pilot30/src/pilot30/esg_annotation_comments.py

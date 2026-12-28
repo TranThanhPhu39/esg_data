@@ -330,6 +330,7 @@ def main(argv=None):
     materials.add_argument("--tickers", help="Resume only these cohort tickers, comma-separated")
     materials.add_argument("--summary-only", action="store_true")
     materials.add_argument("--extract", action="store_true", help="Extract downloaded real PDFs into collection staging; no automatic approvals")
+    materials.add_argument("--use-ocr", action="store_true", help="Use verified batch OCR artifact integrity for staging candidates")
     for name in ["discover", "discover-companies", "discover-reports"]:
         discovery = sub.add_parser(name, help="Find public company identities/report URLs; save unverified candidates only")
         discovery.add_argument("--offline", action="store_true")
@@ -382,8 +383,17 @@ def main(argv=None):
                 cohort = materials.cohort()
                 print(cohort[["ticker", "exchange", "icbCode2", "size_group", "risk_group"]].to_string(index=False))
                 return 0
-            result = materials.extract() if args.extract else materials.write_collection_report() if args.summary_only else materials.run(
-                [t.strip().upper() for t in args.tickers.split(",")] if args.tickers else None)
+            tickers = [t.strip().upper() for t in args.tickers.split(",") if t.strip()] if args.tickers else None
+            if args.use_ocr and not args.extract:
+                raise ValueError("--use-ocr requires --extract")
+            if args.tickers is not None and not tickers:
+                raise ValueError("--tickers requires at least one ticker")
+            if args.extract:
+                result = materials.extract(tickers, use_ocr=args.use_ocr)
+            elif args.summary_only:
+                result = materials.write_collection_report()
+            else:
+                result = materials.run(tickers)
             print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
             return 0
         if args.command in {"discover", "discover-companies", "discover-reports"}:

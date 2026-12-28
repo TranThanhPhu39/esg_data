@@ -90,6 +90,50 @@ def load_page(path, signature, digest, number):
         return None
 
 
+def load_candidate_corpus(root, hashes):
+    """Read a published batch snapshot with matching manifest and page checksums."""
+    out = Path(root) / "outputs/ocr"
+    corpus = out / "corpus.jsonl"
+    if not corpus.is_file():
+        return "missing_corpus", {}
+    try:
+        summary = json.loads((out / "ocr_status.json").read_text(encoding="utf-8"))
+        manifest = json.loads((out / "run_manifest.json").read_text(encoding="utf-8"))
+        signature = summary["settings_id"]
+        if (signature != manifest["settings_id"] or signature != settings_id(manifest["settings"])
+                or not summary["source_pdf_hashes_unchanged"]):
+            return "invalid_corpus_settings", {}
+        digest = hashlib.sha256()
+        pages = {}
+        count = 0
+        with corpus.open("rb") as stream:
+            for line in stream:
+                digest.update(line)
+                count += 1
+                row = json.loads(line)
+                identity = row["file_hash"]
+                number = row["page"]
+                if identity not in hashes:
+                    continue
+                document = pages.setdefault(identity, {})
+                if (row["settings_id"] != signature or type(number) is not int or number < 1
+                        or number in document
+                        or hashlib.sha256(row["text"].encode("utf-8")).hexdigest() != row["text_sha256"]):
+                    return "invalid_corpus_page", {}
+                if row["status"] == "ocr_text_candidate" and (
+                        row["selected_text_source"] not in {"ocr", "ocr_orientation_retry"}
+                        or row["method"] != "tesseract"
+                        or row["text"] != row["ocr_text"]
+                        or len(row["text"].strip()) < manifest["settings"]["minimum_page_chars"]):
+                    return "invalid_corpus_page", {}
+                document[number] = row
+        if digest.hexdigest() != summary["corpus_sha256"] or count != summary["corpus_pages"]:
+            return "invalid_corpus_integrity", {}
+        return summary["status"] if pages else "no_matching_corpus_pages", pages
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return "invalid_corpus_artifacts", {}
+
+
 def _atomic_text(path, text):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -120,9 +164,9 @@ def settings_id(settings):
     return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:24]
 
 
-def build_plan(root, settings):
+def build_plan(root, settings, metadata=None):
     root = Path(root).resolve()
-    metadata = root / "outputs/collection/document_metadata.csv"
+    metadata = Path(metadata) if metadata is not None else root / "outputs/collection/document_metadata.csv"
     with metadata.open(encoding="utf-8-sig", newline="") as stream:
         rows = [r for r in csv.DictReader(stream) if r["download_status"] in {"downloaded", "cached"}]
     grouped = {}
@@ -189,6 +233,7 @@ def process_page(job):
                 command = [settings["executable"], str(image_path), str(output), "-l", settings["languages"],
                            "--dpi", str(settings["dpi"]), "--psm", str(settings["psm"]), "txt", "tsv"]
                 run = subprocess.run(command, capture_output=True, env=env, timeout=settings["timeout_seconds"])
+                result["engine_exit_code"] = run.returncode
                 result["engine_stderr"] = run.stderr.decode("utf-8", "replace")[-4000:]
                 if run.returncode:
                     raise RuntimeError(f"tesseract_exit_{run.returncode}: {result['engine_stderr']}")
@@ -457,9 +502,10 @@ def summarize(root, plan, cache, out):
     return summary
 
 
-def run_batch(root, executable, workers=6, dpi=300, limit=None, action="run"):
+def run_batch(root, executable, workers=6, dpi=300, limit=None, action="run", *, metadata=None, output_dir=None):
     root = Path(root).resolve()
-    out = root / "outputs/ocr"
+    metadata = Path(metadata) if metadata is not None else root / "outputs/collection/document_metadata.csv"
+    out = Path(output_dir) if output_dir is not None else root / "outputs/ocr"
     out.mkdir(parents=True, exist_ok=True)
     settings = engine_settings(executable, dpi=dpi)
     plan_path = out / "page_plan.json"
@@ -467,12 +513,12 @@ def run_batch(root, executable, workers=6, dpi=300, limit=None, action="run"):
     if plan_path.is_file():
         candidate = json.loads(plan_path.read_text(encoding="utf-8"))
         if (candidate["settings_id"] == settings_id(settings)
-                and candidate["metadata_sha256"] == file_hash(root/"outputs/collection/document_metadata.csv")):
+                and candidate["metadata_sha256"] == file_hash(metadata)):
             if not all(file_hash(root/d["local_path"]) == d["file_hash"] for d in candidate["documents"]):
                 raise ValueError("Source hash mismatch on resume")
             plan = candidate
     if plan is None:
-        plan = build_plan(root, settings)
+        plan = build_plan(root, settings, metadata)
         atomic_json(plan, plan_path)
     signature = plan["settings_id"]
     cache = root / "data/interim/ocr" / signature
