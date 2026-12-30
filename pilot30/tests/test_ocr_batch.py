@@ -113,6 +113,34 @@ def test_resume_dedup_provenance_and_ocr_failure_preserve_unknown(tmp_path, monk
     assert file_hash(source) == digest
 
 
+def test_followup_text_can_be_read_without_becoming_an_automatic_candidate(tmp_path):
+    from pilot30.ocr_batch import load_candidate_corpus
+
+    _, digest, settings = fixture_collection(tmp_path)
+    plan = build_plan(tmp_path, settings)
+    signature = settings_id(settings)
+    cache = tmp_path / "data/interim/ocr" / signature
+    out = tmp_path / "outputs/ocr"
+    out.mkdir()
+    (out / "run_manifest.json").write_text(json.dumps(dict(settings=settings, settings_id=signature)))
+    process_page((plan["pages"][0], settings, str(tmp_path), str(cache), signature))
+    path = page_path(cache, digest, 1)
+    page = json.loads(path.read_text(encoding="utf-8"))
+    revised = "Text from two separately rotated halves of a scanned financial report."
+    page.update(status="ocr_text_candidate", text=revised, ocr_text=revised,
+                text_sha256=hashlib.sha256(revised.encode()).hexdigest(),
+                selected_text_source="followup_split_facing_pages_400",
+                followup_review={"revision": "test_split", "has_unresolved_text": True})
+    path.write_text(json.dumps(page), encoding="utf-8")
+    summary = summarize(tmp_path, plan, cache, out)
+    assert summary["agent_compared_pages"] == 1
+    status, pages = load_candidate_corpus(tmp_path, {digest})
+    assert status == "partial"
+    assert pages[digest][1]["text"] == revised
+    assert pages[digest][1]["status"] == "ocr_followup_review"
+    assert pages[digest][1]["followup_review"]["has_unresolved_text"]
+
+
 def test_plan_rejects_changed_raw_pdf(tmp_path):
     source, _, settings = fixture_collection(tmp_path)
     source.write_bytes(source.read_bytes()+b"\n")

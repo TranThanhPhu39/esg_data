@@ -408,6 +408,10 @@ def summarize(root, plan, cache, out):
                     counts["pending"] += 1
                     continue
                 processed += 1
+                # Reviewed text may combine two orientations or a manual correction.
+                # Only the original OCR and orientation retry qualify for automatic extraction.
+                if data.get("followup_review") and data["status"] == "ocr_text_candidate":
+                    data["status"] = "ocr_followup_review"
                 counts[data["status"]] += 1
                 statuses[data["status"]] += 1
                 row = {k: data.get(k, "") for k in ["file_hash", "page", "method", "status", "ocr_reason", "mean_confidence",
@@ -418,6 +422,12 @@ def summarize(root, plan, cache, out):
                            selection_extension_id=data.get("selection_extension_id",""),
                            quality_assessment_version=data.get("quality_assessment_version","first_pass"),
                            review_status="not_reviewed")
+                followup=data.get("followup_review",{})
+                row.update(agent_review_outcome=followup.get("outcome",""),
+                           agent_review_scope=followup.get("scope",""),
+                           review_revision=followup.get("revision",""),
+                           has_unresolved_text=followup.get("has_unresolved_text", ""),
+                           unresolved_regions=json.dumps(followup.get("unresolved_regions", []), ensure_ascii=False))
                 page_rows.append(row)
                 if data["status"] not in {"native_text_unreviewed", "ocr_text_candidate"}:
                     review.append(row)
@@ -428,6 +438,9 @@ def summarize(root, plan, cache, out):
                                              rotation_correction_clockwise=data.get("rotation_correction_clockwise",0),
                                              method=data["method"], status=data["status"], settings_id=signature,
                                              text_sha256=data["text_sha256"], review_status="not_reviewed",
+                                             followup_review=followup,
+                                             followup_history=data.get("followup_history",[]),
+                                             auxiliary_recognition=data.get("auxiliary_recognition",{}),
                                              document_ids=[r["document_id"] for r in doc["references"]],
                                              tickers=sorted(set(r["ticker"] for r in doc["references"]))), ensure_ascii=False)+"\n")
                 segments.append(f"[PAGE {number}]\n"+data["text"])
@@ -470,6 +483,7 @@ def summarize(root, plan, cache, out):
                    source_pdf_hashes_unchanged=source_ok, corpus_sha256=file_hash(out/"corpus.jsonl"),
                    corpus_pages=processed, approved_ocr_pages=0, approved_esgdq_scores=0,
                    review_status="not_reviewed", numeric_table_validation="not_performed")
+    summary["agent_compared_pages"]=sum(bool(p["review_revision"]) for p in page_rows)
     if not source_ok:
         raise ValueError("Raw source changed during OCR")
     atomic_json(summary, out/"ocr_status.json")
@@ -498,6 +512,11 @@ def summarize(root, plan, cache, out):
                "Chỉ nên áp bộ lọc để tạo bằng chứng ứng viên; dùng điểm/số liệu cho nghiên cứu cần đối chiếu PDF và duyệt riêng."]
     if (out/"visual_spot_checks.md").exists():
         report += ["", "Xem [các trang đối chiếu vận hành](visual_spot_checks.md); đây chưa phải kiểm định độ chính xác toàn bộ corpus."]
+    if summary["agent_compared_pages"]:
+        revisions=sorted({p["review_revision"] for p in page_rows if p["review_revision"]})
+        report += ["",f"Đã bổ sung đối chiếu bởi trợ lý cho {summary['agent_compared_pages']} trang trong corpus hiện tại. "
+                   "Xem kết quả theo trang và phạm vi kiểm tra; trạng thái máy/duyệt số liệu tài chính vẫn tách riêng."]
+        report += [f"- [Bản đối chiếu {r}]({r}/index.html) · [Kết quả chi tiết]({r}/review_results.csv)" for r in revisions]
     _atomic_text(out/"ocr_report.md", "\n".join(report)+"\n")
     return summary
 

@@ -414,7 +414,8 @@ class MaterialCollection:
         old={r['document_id']:r for r in self.metadata}
         allowed=set(document_ids) if document_ids is not None else None
         candidates=[r for r in self.candidates if r['ticker']==ticker
-                    and (allowed is None or r['document_id'] in allowed)]
+                    and (allowed is None or r['document_id'] in allowed)
+                    and not r.get('classification_status','').startswith('rejected_')]
         # Full version inventory is retained; fetch each distinct source, do not silently
         # pick restatements or replace failed companies with more convenient firms.
         for row in candidates:
@@ -489,6 +490,9 @@ class MaterialCollection:
         # Re-evaluate older candidate metadata too, so a resumed run cannot retain
         # a previously silent conflict between an API year and the file's year.
         for row in self.candidates+self.metadata:
+            # Content adjudications must survive later discovery/title classification.
+            if row.get('classification_status','').startswith('rejected_'):
+                continue
             member=row.get('archive_member','')
             classified=classify_report(row.get('title',''),'https://archive-member.invalid/'+member if member else row['source_url'])
             if ((classified['fiscal_year'] and classified['fiscal_year']!=str(row['fiscal_year']))

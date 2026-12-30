@@ -1,5 +1,7 @@
 # Trích xuất text và OCR lô dữ liệu thật
 
+Các số liệu ở phần mô tả lượt đầu bên dưới là lịch sử. Kết quả sau đối chiếu nguồn/text ngày 07/11/2026 nằm ở [phần bổ sung](#đối-chiếu-bổ-sung-ngày-07112026) và `outputs/ocr/ocr_status.json`; không cộng hai lượt với nhau.
+
 Lượt thực hiện bắt đầu ngày **23/10/2026** (Asia/Saigon). Kết quả được tạo bằng Tesseract cục bộ với `vie+eng`, ảnh grayscale 300 DPI, PSM 3 và một luồng OpenMP cho mỗi tiến trình. PDF gốc trong `data/raw/` được kiểm hash trước và sau khi chạy, không thêm lớp chữ hoặc ghi đè tệp gốc. Không cần gửi PDF tới dịch vụ OCR bên ngoài.
 
 ## Phạm vi và cách chọn trang
@@ -87,3 +89,47 @@ Lượt OCR chỉ tạo corpus dùng lại được. Chưa tích hợp bộ tiê
 Phần I của `pilot_report.md` giữ thống kê lần trích xuất cũ. Phần J, được sinh từ summary OCR, tách riêng kết quả mới theo trang duy nhất. Không lấy “OCR chạy xong” làm bằng chứng mẫu nghiên cứu đã đủ điều kiện, ngày công bố đã xác minh hay OOS đã hợp lệ.
 
 Nguồn kỹ thuật: [Tesseract: chất lượng ảnh và bố cục](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html), [Tesseract: định dạng TXT/TSV và chạy đa luồng](https://tesseract-ocr.github.io/tessdoc/FAQ.html). Các quy tắc chọn trang/confidence/cache là quyết định vận hành của project, không phải ngưỡng chất lượng được Tesseract chứng nhận.
+
+## Đối chiếu bổ sung ngày 07/11/2026
+
+**Bản mới nhất: `outputs/ocr/repair_20261107_v2/`.** Đợt 2 xử lý tiếp 112 trang tồn đọng của đợt 1, thay text 61 trang. Có 26 trang đã sửa phần chữ chính trong phạm vi đối chiếu; 86 trang còn vùng chữ/số chưa xác minh (69 còn lỗi, 16 sửa một phần, 1 giới hạn nguồn). Xem `review_report.md`, `index.html` và `pending_text_review.csv` trong bản mới. Các số ở đợt 1 bên dưới là lịch sử, không phải kết quả hiện tại.
+
+Đợt 2 dùng nhận dạng dòng RapidOCR/PP-OCRv5, kết hợp Tesseract tiếng Việt và sửa trực tiếp theo ảnh khi đọc rõ. SAB có bản PDF rõ hơn từ website doanh nghiệp: phải đối chiếu pháp nhân/năm/phạm vi/nội dung trước khi dùng, không dùng cùng số trang cho hai PDF khác nhau. `support_page_mapping.json` ghi ánh xạ từng trang; `supporting_sources/` giữ PDF và checksum. DCM vẫn có vùng chữ rất nhỏ, không tự suy ra số hoặc nội dung từ ngữ cảnh.
+
+`auxiliary_recognition` lưu riêng engine, bằng chứng dòng, hash và các sửa chính tả; điểm dòng của mô hình mới **không thay confidence từng từ của Tesseract**. `followup_history` giữ quyết định đợt trước; `followup_review.has_unresolved_text` và `unresolved_regions` giữ cờ/vùng chưa xác minh. `review_status=not_reviewed` và `financial_cell_validation=not_performed` vẫn được giữ. Không coi 26 trang sửa chữ là 26 trang tài chính đã được duyệt.
+
+Sau khi đã có đầy đủ ứng viên và quyết định đối chiếu gắn hash trong revision, dùng:
+
+```powershell
+python -m pilot30.ocr_review apply --project pilot30 --revision repair_20261107_v2
+python -m pilot30.ocr_batch --project pilot30 --action summarize
+python -m pilot30.ocr_review browse --project pilot30 --revision repair_20261107_v2
+python -m pilot30.ocr_review package --project pilot30 --revision repair_20261107_v2
+```
+
+Không chạy lại `apply` của bản cũ lên cache đã có bản sửa mới. Các bộ ZIP được đặt tên theo revision; chia sẻ bộ mới nhất để nhóm nhận đúng text đã cập nhật.
+
+Đợt `outputs/ocr/review_20261107/` tiếp nhận workbook nhóm gửi gồm 226 trang. Hai cột **Người kiểm tra / Ngày kiểm tra được bỏ qua theo yêu cầu**; không điền tên hoặc thời gian giả. Kết quả đối chiếu OCR được ghi riêng trong `followup_review`, không tự chuyển thành phê duyệt số liệu tài chính, ngày công bố hoặc điểm ESG.
+
+Mở `outputs/ocr/review_20261107/index.html` để xem ảnh PDF gốc và text trước–sau. `review_report.md` giải thích kết quả, `review_results.csv` liệt kê từng trang, `residual_review_pages.csv` liệt kê phần chữ/số còn lỗi. Giữ STT gốc và **số trang vật lý**, không ghép trang của một PDF sang phiên bản khác. `manual_review_pages.csv` là hàng đợi máy được tạo lại; số dòng có thể thay đổi, không dùng nó thay cho danh sách 226 dòng đã đóng băng.
+
+Đã xác minh PDF tài chính 2023 gắn VLA là **Ngân Sơn**, thay bằng bản đúng Văn Lang 42 trang từ liên kết công bố của doanh nghiệp. Cũng phát hiện một BCTN 2023 của **Petrolimex Nghệ Tĩnh** gắn PLX; bản đúng Tập đoàn PLX 109 trang đã có sẵn. Cả hai bản nhầm bị loại khỏi corpus/danh mục đang dùng và các ứng viên trích xuất collection; PDF gốc và ghi nhận lịch sử vẫn được giữ. Chi tiết ở `outputs/collection/document_adjudications.json`. Việc sửa tên nguồn không phê duyệt số liệu hoặc tính đầy đủ của mẫu.
+
+Module `pilot30.ocr_review` thực hiện lần lượt:
+
+```powershell
+# Đóng băng hàng đợi và cache trước khi sửa; dùng revision mới cho workbook khác.
+python -m pilot30.ocr_review prepare --project pilot30 --workbook "duong-dan-workbook.xlsx"
+python -m pilot30.ocr_review recognize --project pilot30 --workers 4
+# Đối chiếu ảnh gốc, ghi quyết định rõ ràng vào visual_observations.json.
+python -m pilot30.ocr_review apply --project pilot30
+python -m pilot30.ocr_batch --project pilot30 --action summarize
+python -m pilot30.ocr_review browse --project pilot30
+python -m pilot30.ocr_review package --project pilot30
+```
+
+`apply` yêu cầu đủ quyết định gắn đúng hash PDF/trang/text gốc, kiểm tra mọi nguồn và TSV trước khi ghi cache. Bản nhận dạng đầu được lưu trong `before/pages` và `followup_before`; text gốc của PDF vẫn được giữ. Bản sửa thủ công không được gán confidence giả: chỉ số engine còn lại thuộc luồng OCR gốc, không phải độ chính xác của text đã sửa. Với trang tách đôi, mỗi nửa có TSV, vùng cắt và góc xoay riêng. Confidence cao hơn chỉ tạo gợi ý; không tự phê duyệt nội dung.
+
+Đợt này bổ sung các ứng viên dùng `tessdata_best` (Việt/Anh, commit và SHA-256 model lưu trong thư mục revision), cùng ảnh 400 DPI và xử lý riêng các trang ghép. Tăng DPI không phục hồi được thông tin đã mất trong ảnh nguồn; DCM BCTN 2024 và một số bảng tài chính vẫn cần nguồn tốt hơn hoặc đối chiếu từng ô. Không chạy `refresh-quality` để suy ra chất lượng của text sửa thủ công hay một trang đã tách nửa; dùng kết quả đối chiếu và kiểm hash/TSV của revision.
+
+Gói `ocr_review_team_20261107.zip` chứa PDF/text, trang đối chiếu và checksum. Giải nén vào thư mục trống rồi mở HTML, không cần Python/Tesseract để đọc. `team_package.json` ghi dung lượng, SHA-256 và kết quả kiểm CRC. Gói này **chưa tự được tải lên GitHub/Drive hoặc gửi cho thành viên**; cần chia sẻ chính tệp ZIP/thư mục đã giải nén để nhóm có PDF.
